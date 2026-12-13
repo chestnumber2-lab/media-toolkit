@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.chestnumber2lab.mediatoolkit",
+  "appName": "Media Toolkit",
+  "webDir": "web",
+  "backgroundColor": "#12171d",
+  "android": {
+    "allowMixedContent": false
+  }
+}

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#161b22">
+<title>Media Toolkit – trim video &amp; audio in your browser</title>
+<meta name="description" content="Trim video and audio without re-encoding, cut out parts, extract audio, compress and grab frames. Runs entirely in your browser; files are never uploaded.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232bb3a3'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle'%3E%E2%9C%82%3C/text%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">&#9986;</span> Media Toolkit <small>runs in your browser</small></div>
+  <div class="status" id="status">
+    <span class="chip gpu" id="stPriv" title="All processing happens on this computer with ffmpeg (WebAssembly)">&#128274; Files never leave your PC</span>
+    <span class="chip" id="stEng">Engine: not loaded</span>
+  </div>
+  <label class="btn primary" for="fileInput">Open file</label>
+  <input type="file" id="fileInput" accept="video/*,audio/*,.mkv,.mov,.m4a,.flac,.wav,.mp3" hidden>
+</header>
+
+<div class="layout">
+  <nav class="tools" id="tools">
+    <button data-tool="trim" class="active"><b>&#9986;</b><span>Trim</span><i>video &amp; audio</i></button>
+    <button data-tool="cutout"><b>&#10007;</b><span>Cut out parts</span><i>remove sections</i></button>
+    <button data-tool="extract"><b>&#9835;</b><span>Extract audio</span><i>m4a / mp3 / wav</i></button>
+    <button data-tool="audiotrack" data-video><b>&#128263;</b><span>Remove / replace audio</span><i>video only</i></button>
+    <button data-tool="compress" data-video><b>&#8650;</b><span>Compress / resize</span><i>re-encodes</i></button>
+    <button data-tool="frame" data-video><b>&#9635;</b><span>Frame grab</span><i>PNG / JPG</i></button>
+    <button data-tool="info"><b>&#8505;</b><span>Media info</span><i>codecs &amp; streams</i></button>
+  </nav>
+
+  <main class="work">
+    <section id="drop" class="drop">
+      <div class="drop-inner">
+        <div class="drop-icon">&#127916;</div>
+        <h2>Drop a video or audio file here</h2>
+        <p>or use <b>Open file</b>. MP4 is best; most formats work.</p>
+        <p class="muted" id="dropLimits">Nothing is uploaded: the video is processed on your own computer. Best for files up to about 2 GB. The first file loads a one-time 31 MB engine.</p>
+      </div>
+    </section>
+
+    <section id="editor" class="editor hidden">
+      <div class="filebar">
+        <div class="fname" id="fName">—</div>
+        <div class="fmeta" id="fMeta"></div>
+        <div class="upwrap" id="upWrap"><div class="upbar"><div id="upBar"></div></div><span id="upText">Uploading…</span></div>
+        <button class="btn ghost small" id="closeFile" title="Close this file">Close file</button>
+      </div>
+
+      <div class="player" id="playerBox">
+        <video id="video" playsinline preload="auto"></video>
+        <div class="audio-art hidden" id="audioArt">&#9835;</div>
+        <div class="player-msg hidden" id="playerMsg"></div>
+      </div>
+
+      <div class="transport">
+        <button class="btn icon" id="bPlay" title="Play / pause (Space)">&#9654;</button>
+        <button class="btn icon" id="bBack" title="Back one frame (←)">&#9664;&#9646;</button>
+        <button class="btn icon" id="bFwd" title="Forward one frame (→)">&#9646;&#9654;</button>
+        <span class="tc"><b id="tCur">00:00.000</b> / <span id="tDur">00:00.000</span></span>
+        <button class="btn" id="bPlaySel" title="Play only the selected part (P)">&#9654; Play selection</button>
+        <span class="spacer"></span>
+        <label class="zoom">Zoom <input type="range" id="zoom" min="1" max="40" step="1" value="1"></label>
+        <label class="chk" id="snapWrap"><input type="checkbox" id="snap"> Snap to keyframes</label>
+      </div>
+
+      <div class="tl-wrap" id="tlWrap">
+        <div class="track" id="track">
+          <div class="thumbs" id="thumbs"></div>
+          <canvas id="tlCanvas"></canvas>
+          <div class="removed" id="removedLayer"></div>
+          <div class="dim dim-l" id="dimL"></div>
+          <div class="dim dim-r" id="dimR"></div>
+          <div class="sel" id="sel"></div>
+          <div class="ghost" id="ghost" title="Actual lossless cut point (keyframe)"></div>
+          <div class="handle h-start" id="hStart"><span>IN</span></div>
+          <div class="handle h-end" id="hEnd"><span>OUT</span></div>
+          <div class="playhead" id="playhead"></div>
+        </div>
+      </div>
+
+      <div class="selrow">
+        <div class="tbox">
+          <label>Start</label>
+          <input id="inStart" class="tin" value="00:00.000">
+          <button class="btn small" id="setStart" title="Set start at playhead (I)">Set at playhead [I]</button>
+        </div>
+        <div class="tbox">
+          <label>End</label>
+          <input id="inEnd" class="tin" value="00:00.000">
+          <button class="btn small" id="setEnd" title="Set end at playhead (O)">Set at playhead [O]</button>
+        </div>
+        <div class="tbox len"><label>Selected</label><b id="selLen">—</b></div>
+        <button class="btn small ghost" id="selAll">Select all</button>
+      </div>
+      <div class="kfnote hidden" id="kfNote"></div>
+      <div class="keys muted desk">Keys: Space play · ←/→ frame · Shift+←/→ 1 s · I / O set start/end · P play selection · Home/End jump to markers · G grab frame</div>
+    </section>
+  </main>
+
+  <aside class="panel">
+    <!-- TRIM -->
+    <div class="tool" data-panel="trim">
+      <h3>Trim</h3>
+      <p>Drag the <b class="c-in">IN</b> and <b class="c-out">OUT</b> markers, then export. The file is <b>not re-encoded</b>: same codec, same quality, done in seconds.</p>
+      <label class="chk vonly"><input type="checkbox" id="trimExact"> Frame-exact cut (re-encodes video, slower)</label>
+      <p class="hint vonly">A lossless cut can only start on a keyframe (the small marks on the timeline). Without the option above, the clip starts at the keyframe just before your IN marker.</p>
+      <button class="btn primary wide" data-run="trim">Export trimmed file</button>
+    </div>
+
+    <!-- CUT OUT -->
+    <div class="tool hidden" data-panel="cutout">
+      <h3>Cut out parts</h3>
+      <p>Select a part you want to <b>remove</b> with the markers, then click <i>Add to remove list</i>. Repeat for more parts. The rest is joined together without re-encoding.</p>
+      <button class="btn wide" id="addCut">+ Add selection to remove list</button>
+      <ul class="cutlist" id="cutList"></ul>
+      <div class="muted small" id="cutSummary"></div>
+      <label class="chk vonly"><input type="checkbox" id="cutExact"> Frame-exact joins (re-encodes, slower)</label>
+      <button class="btn wide" id="previewCut">&#9654; Preview result (skips removed parts)</button>
+      <button class="btn primary wide" data-run="cutout">Export edited file</button>
+    </div>
+
+    <!-- EXTRACT -->
+    <div class="tool hidden" data-panel="extract">
+      <h3 id="extractTitle">Extract audio</h3>
+      <div class="radios">
+        <label><input type="radio" name="exFmt" value="copy" checked> <b>Original audio (lossless)</b><i id="exCopyHint">exact copy of the track</i></label>
+        <label><input type="radio" name="exFmt" value="mp3"> <b>MP3</b>
+          <select id="exBr"><option>128</option><option>160</option><option selected>192</option><option>256</option><option>320</option></select> kbps</label>
+        <label><input type="radio" name="exFmt" value="wav"> <b>WAV</b><i>uncompressed, large</i></label>
+      </div>
+      <label class="chk"><input type="checkbox" id="exRange"> Only the selected range</label>
+      <button class="btn primary wide" data-run="extract">Extract audio</button>
+    </div>
+
+    <!-- AUDIO TRACK -->
+    <div class="tool hidden" data-panel="audiotrack">
+      <h3>Remove / replace audio</h3>
+      <div class="radios">
+        <label><input type="radio" name="atMode" value="remove" checked> <b>Remove audio</b><i>silent video, no re-encode</i></label>
+        <label><input type="radio" name="atMode" value="replace"> <b>Replace audio</b><i>with another audio file</i></label>
+      </div>
+      <div id="atReplace" class="hidden">
+        <label class="btn wide" for="atFile">Choose audio file…</label>
+        <input type="file" id="atFile" accept="audio/*,video/*,.m4a,.mp3,.wav,.flac,.aac" hidden>
+        <div class="muted small" id="atStatus">No audio file chosen</div>
+        <label class="chk"><input type="checkbox" id="atShort" checked> Stop at whichever is shorter</label>
+      </div>
+      <button class="btn primary wide" data-run="audiotrack">Export</button>
+    </div>
+
+    <!-- COMPRESS -->
+    <div class="tool hidden" data-panel="compress">
+      <h3>Compress / resize</h3>
+      <p>Re-encodes to MP4 (H.264) to shrink a file for sharing.</p>
+      <label class="field">Resolution
+        <select id="cpH"><option value="0">Keep original</option><option value="1080">1080p</option><option value="720" selected>720p</option><option value="480">480p</option><option value="360">360p</option></select>
+      </label>
+      <div class="radios">
+        <label><input type="radio" name="cpQ" value="high"> <b>High quality</b><i>bigger file</i></label>
+        <label><input type="radio" name="cpQ" value="balanced" checked> <b>Balanced</b><i>recommended</i></label>
+        <label><input type="radio" name="cpQ" value="small"> <b>Smallest</b><i>visible quality loss</i></label>
+      </div>
+      <label class="chk"><input type="checkbox" id="cpRange"> Only the selected range</label>
+      <p class="hint" id="cpEnc">Re-encoding runs in the browser on one CPU core, so it is slow: expect roughly real-time or slower for 720p. Trim, cut-out and extract are fast because they don't re-encode.</p>
+      <button class="btn primary wide" data-run="compress">Compress</button>
+    </div>
+
+    <!-- FRAME -->
+    <div class="tool hidden" data-panel="frame">
+      <h3>Frame grab</h3>
+      <p>Pause on the frame you want (use ← / → to step), then grab it at full resolution.</p>
+      <label class="field">Format
+        <select id="fgFmt"><option value="png">PNG (lossless)</option><option value="jpg">JPG</option></select>
+      </label>
+      <button class="btn primary wide" id="grab">Grab current frame [G]</button>
+      
+      <div class="gallery" id="gallery"></div>
+    </div>
+
+    <!-- INFO -->
+    <div class="tool hidden" data-panel="info">
+      <h3>Media info</h3>
+      <div id="infoBox" class="muted">Load a file first.</div>
+    </div>
+
+    <div class="results">
+      <h4>Exports <button class="btn ghost small" id="clearRes">Clear list</button></h4>
+      <div id="resList" class="muted small">Nothing exported yet.</div>
+    </div>
+  </aside>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<footer class="foot">Powered by <a href="https://ffmpeg.org" target="_blank" rel="noopener">FFmpeg</a> via <a href="https://github.com/ffmpegwasm/ffmpeg.wasm" target="_blank" rel="noopener">ffmpeg.wasm</a> · no uploads, no tracking</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "media-toolkit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Media Toolkit: trim video and audio without re-encoding, cut out parts, extract audio, compress and grab frames. Everything runs on the phone.",
+  "dependencies": {
+    "@capacitor/android": "7.6.11",
+    "@capacitor/core": "7.6.11",
+    "@capacitor/filesystem": "7.1.9",
+    "@capacitor/share": "7.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "3.0.5",
+    "@capacitor/cli": "7.6.11"
+  }
+}

@@ -1,0 +1,81 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Create Android project
+        run: npx cap add android
+
+      - name: Storage permissions (Android 10 and older) and a bigger memory limit for video
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n</manifest>#' $M
+          sed -i 's#<application#<application android:largeHeap="true" android:requestLegacyExternalStorage="true"#' $M
+          cat $M
+
+      - name: App icon and splash
+        continue-on-error: true
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#12171d' --splashBackgroundColor '#12171d'
+
+      - name: Sync web files
+        run: npx cap sync android
+
+      - name: Use the repo's fixed signing key (so updates install over the old app)
+        run: |
+          mkdir -p ~/.android
+          cp android-config/debug.keystore ~/.android/debug.keystore
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          # Maven Central sometimes rate-limits shared runners (HTTP 429): retry with a pause
+          for i in 1 2 3 4; do
+            ./gradlew assembleDebug && break
+            [ $i = 4 ] && exit 1
+            echo "Build attempt $i failed, retrying in $((i*45))s"; sleep $((i*45))
+          done
+          cp app/build/outputs/apk/debug/app-debug.apk ../MediaToolkit.apk
+          ls -la ../MediaToolkit.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MediaToolkit-apk
+          path: MediaToolkit.apk
+
+      - name: Publish to the "latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Media Toolkit (latest build)
+          body: |
+            Latest Android build from commit ${{ github.sha }}.
+            Download **MediaToolkit.apk** on your phone and open it to install.
+            Exported files are saved in **Documents/MediaToolkit**.
+          files: MediaToolkit.apk
+          make_latest: true
